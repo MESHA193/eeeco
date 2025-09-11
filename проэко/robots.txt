@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+
+# Главная страница
+Allow: /index.html
+
+# Sitemap
+Sitemap: https://проэко.рф/sitemap.xml
+
+# Запрещаем индексацию служебных файлов
+Disallow: /*.css$
+Disallow: /*.js$
