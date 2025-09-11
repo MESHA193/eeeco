@@ -1143,6 +1143,21 @@ function submitSubserviceOrder(event) {
 /* Универсальная отправка формы на sendmail.php через fetch */
 async function postFormToSendmail(form) {
   try {
+    // Ensure anti-spam fields and token exist before submit
+    if (typeof ensureAntiSpamFields === 'function') {
+      ensureAntiSpamFields(form);
+    }
+    const tokenInput = form.querySelector('input[name="form_token"]');
+    if (!tokenInput || !tokenInput.value) {
+      if (typeof fetchFormToken === 'function') {
+        await fetchFormToken();
+        if (typeof applyTokenToForms === 'function') applyTokenToForms();
+      }
+    }
+    const startInput = form.querySelector('input[name="form_start"]');
+    if (startInput && !startInput.value) {
+      startInput.value = Math.floor(Date.now() / 1000);
+    }
     const res = await fetch('sendmail.php', {
       method: 'POST',
       body: new FormData(form),
@@ -1158,8 +1173,11 @@ async function postFormToSendmail(form) {
 
 /* Обработчик основной формы на странице Контакты */
 document.addEventListener('DOMContentLoaded', function () {
+  // Initialize anti-spam for all forms
+  if (typeof initAntiSpam === 'function') initAntiSpam();
   const contactForm = document.getElementById('contactForm');
   if (contactForm) {
+    if (typeof ensureAntiSpamFields === 'function') ensureAntiSpamFields(contactForm);
     contactForm.addEventListener('submit', async function (e) {
       e.preventDefault();
       const btn = contactForm.querySelector('button[type="submit"]');
@@ -1168,6 +1186,11 @@ document.addEventListener('DOMContentLoaded', function () {
       if (result === 'success') {
         alert('Ваша заявка отправлена. Спасибо!');
         contactForm.reset();
+        // Refresh token after success
+        if (typeof fetchFormToken === 'function') {
+          await fetchFormToken();
+          if (typeof applyTokenToForms === 'function') applyTokenToForms();
+        }
       } else {
         alert('Ошибка отправки. Попробуйте позже.');
       }
@@ -1177,6 +1200,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   /* Делегированно: все формы заказа в модалках имеют класс .modal-order-form */
   document.querySelectorAll('.modal-order-form').forEach(form => {
+    if (typeof ensureAntiSpamFields === 'function') ensureAntiSpamFields(form);
     form.addEventListener('submit', submitSubserviceOrder);
   });
 });
@@ -1197,6 +1221,11 @@ async function submitSubserviceOrder(e) {
   if (result === 'success') {
     alert('Заявка отправлена. Мы свяжемся в ближайшее время.');
     form.reset();
+    // Refresh token after success
+    if (typeof fetchFormToken === 'function') {
+      await fetchFormToken();
+      if (typeof applyTokenToForms === 'function') applyTokenToForms();
+    }
     // закрываем модалку, если есть функция closeAllServiceModals или closeOrderModal
     if (typeof closeAllServiceModals === 'function') closeAllServiceModals();
     if (typeof closeOrderModal === 'function') closeOrderModal();
@@ -1389,6 +1418,72 @@ window.addEventListener('load', function () {
         }
     }, 500);
 })
+/* --- Антиспам: токен + honeypот + тайминг --- */
+let __antiSpam = { token: '', issuedAt: 0 };
+
+function ensureAntiSpamFields(form) {
+  if (!form || !(form instanceof HTMLFormElement)) return;
+  // Honeypot text input (bots tend to fill it); visually hidden
+  if (!form.querySelector('input[name="website"]')) {
+    const honeypot = document.createElement('input');
+    honeypot.type = 'text';
+    honeypot.name = 'website';
+    honeypot.autocomplete = 'off';
+    honeypot.tabIndex = -1;
+    honeypot.ariaHidden = 'true';
+    honeypot.style.cssText = 'position:absolute!important;left:-10000px!important;top:auto!important;width:1px!important;height:1px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;';
+    form.appendChild(honeypot);
+  }
+  // Hidden token field
+  if (!form.querySelector('input[name="form_token"]')) {
+    const tokenField = document.createElement('input');
+    tokenField.type = 'hidden';
+    tokenField.name = 'form_token';
+    form.appendChild(tokenField);
+  }
+  // Hidden timing field (unix seconds)
+  if (!form.querySelector('input[name="form_start"]')) {
+    const startField = document.createElement('input');
+    startField.type = 'hidden';
+    startField.name = 'form_start';
+    startField.value = Math.floor(Date.now() / 1000);
+    form.appendChild(startField);
+  }
+}
+
+async function fetchFormToken() {
+  try {
+    const res = await fetch('form_token.php?ts=' + Date.now(), { cache: 'no-store' });
+    const data = await res.json();
+    if (data && data.status === 'ok' && data.token) {
+      __antiSpam.token = data.token;
+      __antiSpam.issuedAt = data.issuedAt || Math.floor(Date.now() / 1000);
+      return true;
+    }
+  } catch (e) {
+    console.warn('Не удалось получить токен формы', e);
+  }
+  return false;
+}
+
+function applyTokenToForms() {
+  document.querySelectorAll('form.contact-form, form.modal-order-form').forEach(form => {
+    ensureAntiSpamFields(form);
+    const tokenField = form.querySelector('input[name="form_token"]');
+    if (tokenField) tokenField.value = __antiSpam.token || '';
+  });
+}
+
+function initAntiSpam() {
+  // Prepare all known forms
+  document.querySelectorAll('form.contact-form, form.modal-order-form').forEach(form => {
+    ensureAntiSpamFields(form);
+  });
+  // Fetch and distribute token
+  fetchFormToken().then(() => {
+    applyTokenToForms();
+  });
+}
 function initWhyChooseUsAnimation() {
     const observer = new IntersectionObserver((entries) => {
         entries.forEach(entry => {
